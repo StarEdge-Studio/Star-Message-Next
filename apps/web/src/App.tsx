@@ -142,6 +142,13 @@ function Landing(props: {
         <p className="hint">
           不需要账号。刷新页面会重新入房并生成新身份，因此刷新后你看不到刷新前的消息——这是设计的一部分。
         </p>
+        <div className="footer-note">
+          页面代码构建自
+          <span className="build-stamp" title={`构建于 ${__BUILD_TIME__}`}>
+            {' '}
+            {__BUILD_COMMIT__}
+          </span>
+        </div>
       </div>
     </main>
   );

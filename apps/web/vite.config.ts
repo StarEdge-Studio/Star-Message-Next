@@ -7,33 +7,42 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
- * Stamp the bundle with what it was built from.
+ * Identify the source this bundle was built from.
  *
  * The footer shows this so "which code am I actually running" becomes something
- * a user can check against a published repo, instead of something they have to
- * take on faith. It is a tripwire, not a guarantee — the server can still serve
- * a different bundle than the one it advertises — but it turns a silent
- * substitution into a visible mismatch.
+ * a user can check against a published repository, instead of something they
+ * have to take on faith. It is a tripwire, not a guarantee — a malicious server
+ * can still serve a different bundle than the one it advertises — but it turns
+ * a silent substitution into a visible mismatch.
+ *
+ * A dirty working tree is reported as `+dirty`: the bundle then does NOT
+ * correspond to that commit alone, and showing a bare SHA would quietly lie.
  */
-function buildStamp(): Plugin {
-  let commit = 'unknown';
+function sourceStamp(): string {
   try {
-    commit = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+    const commit = execSync('git rev-parse --short HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
       .toString()
       .trim();
-    // A dirty tree means the bundle is NOT what that commit says it is; say so
-    // rather than showing a SHA that quietly lies.
+    // Ignore untracked files: build output and stray scratch files should not
+    // mark the tree dirty, only real uncommitted changes to tracked sources.
     const dirty = execSync('git status --porcelain --untracked-files=no', {
       stdio: ['ignore', 'pipe', 'ignore'],
     })
       .toString()
       .trim();
-    if (dirty) commit += '+dirty';
+    return dirty ? `${commit}+dirty` : commit;
   } catch {
     // Building from a tarball with no .git is fine; the bundle hash still works.
+    return 'unknown';
   }
+}
 
-  const builtAt = new Date().toISOString();
+const COMMIT = sourceStamp();
+const BUILT_AT = new Date().toISOString();
+
+function buildStamp(): Plugin {
   let outDir = '';
   let root = '';
 
@@ -43,8 +52,8 @@ function buildStamp(): Plugin {
       outDir = config.build.outDir;
       root = config.root;
     },
-    // Hash the emitted JS after the bundle is written, so the stamp covers the
-    // code itself rather than its inputs.
+    // Hash the emitted JS after it is written, so the stamp covers the code
+    // itself rather than its inputs.
     closeBundle() {
       let bundleHash = 'unknown';
       try {
@@ -58,10 +67,7 @@ function buildStamp(): Plugin {
       } catch {
         // Leave the placeholder; the commit still identifies the source.
       }
-      console.log(`\n  build stamp: ${commit} · ${bundleHash} · ${builtAt}\n`);
-    },
-    transformIndexHtml(html) {
-      return html.replace('__BUILD_COMMIT__', commit).replace('__BUILD_TIME__', builtAt);
+      console.log(`\n  build stamp: ${COMMIT} · ${bundleHash} · ${BUILT_AT}\n`);
     },
   };
 }
@@ -69,20 +75,8 @@ function buildStamp(): Plugin {
 export default defineConfig({
   plugins: [react(), buildStamp()],
   define: {
-    __BUILD_COMMIT__: JSON.stringify(
-      (() => {
-        try {
-          return execSync('git rev-parse --short HEAD', {
-            stdio: ['ignore', 'pipe', 'ignore'],
-          })
-            .toString()
-            .trim();
-        } catch {
-          return 'unknown';
-        }
-      })(),
-    ),
-    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    __BUILD_COMMIT__: JSON.stringify(COMMIT),
+    __BUILD_TIME__: JSON.stringify(BUILT_AT),
   },
   server: {
     port: 5173,

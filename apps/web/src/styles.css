@@ -448,3 +448,11 @@ code,
   cursor: help;
   user-select: all;
 }
+
+/* Inside the landing card the footer is a plain line of small text, not the
+   pinned bar it is in the room view. */
+.card > .footer-note {
+  border-top: none;
+  padding: 12px 0 0;
+  text-align: left;
+}
