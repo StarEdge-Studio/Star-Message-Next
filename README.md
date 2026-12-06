@@ -126,7 +126,12 @@ packages/crypto     ML-KEM+X25519 混合 KEM、X25519、HKDF、XChaCha20-Poly130
 packages/protocol   PQXDH、双棘轮、Sender Key、名单哈希、安全码、RoomSession
 apps/server         Fastify + @fastify/websocket，房间注册表、限流、静态托管
 apps/web            React 19 + Vite，relay（中继解析）/ transport / useRoom / App
+                    theme（Material 3 Expressive 色板，随系统明暗）/ icons
 ```
+
+界面取 Material 3 Expressive 的姿态：圆角、低饱和的松绿与米色、弹簧缓动。色板在
+`apps/web/src/theme.ts` 里是普通常量，跟着 `prefers-color-scheme` 切换，**不写
+localStorage**——本应用没有跨房间的偏好可记，明暗选择也不该成为可被追踪的痕迹。
 
 `apps/server/test/manual/carol.ts` 是一个从 Node 模拟第三人的脚本，用来验证"迟到者看不到旧消息"：
 
