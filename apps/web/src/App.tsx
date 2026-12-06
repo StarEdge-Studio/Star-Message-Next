@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { ChatMessage } from '@smn/protocol';
 
 import { useRoom } from './useRoom.js';
+import type { RelayView } from './relay.js';
 
 export function App(): ReactElement {
   const room = useRoom();
@@ -29,6 +30,7 @@ export function App(): ReactElement {
           busy={room.screen === 'joining'}
           error={room.error}
           conn={room.conn}
+          relay={room.relay}
           onCreate={room.create}
           onJoin={room.join}
           onDismissError={room.dismissError}
@@ -50,6 +52,7 @@ function Landing(props: {
   busy: boolean;
   error: string | null;
   conn: string;
+  relay: RelayView;
   onCreate: (name: string) => void;
   onJoin: (roomId: string, name: string) => void;
   onDismissError: () => void;
@@ -74,6 +77,8 @@ function Landing(props: {
         <p className="lead">
           消息在浏览器里加密，服务器只负责转发它看不懂的密文。房间在一小时无活动后自动消失。
         </p>
+
+        <RelayNotice relay={props.relay} />
 
         <div className="tabs" role="tablist">
           <button
@@ -148,10 +153,45 @@ function Landing(props: {
             {' '}
             {__BUILD_COMMIT__}
           </span>
+          ｜中继 <span className="mono">{props.relay.host}</span>
         </div>
       </div>
     </main>
   );
+}
+
+/* ---------------------------------------------------------------- relay */
+
+/**
+ * Which relay this page is using.
+ *
+ * Normally it is the address the build was made for, and saying so is enough. An
+ * override is different in kind: it arrived inside the link, it can point at
+ * somebody else's server, and the URL bar may not show it. So it becomes a
+ * visible, dismissable-by-pressing-nothing warning rather than a footnote — and
+ * it stays on screen while it is in effect, in the room too.
+ */
+function RelayNotice({ relay }: { relay: RelayView }): ReactElement | null {
+  if (relay.overridden) {
+    return (
+      <div className="relay-notice warn">
+        <strong>这台中继是链接指定的，不是本页默认的。</strong>
+        <span>
+          {relay.host}。房间码和消息都只经过它；它读不到内容，但仍能看到谁在何时发了多大的包。不确定来源就换一个链接。
+        </span>
+      </div>
+    );
+  }
+
+  if (relay.rejected !== null) {
+    return (
+      <div className="relay-notice">
+        <span>链接里的中继地址无效，已忽略：{relay.rejected}。正在使用 {relay.host}。</span>
+      </div>
+    );
+  }
+
+  return null;
 }
 
 /* ---------------------------------------------------------------- room */
@@ -170,6 +210,7 @@ function Room({ room }: { room: RoomModel }): ReactElement {
   return (
     <>
       <SafetyPanel room={room} />
+      <RelayNotice relay={room.relay} />
       {room.conn === 'reconnecting' ? (
         <div className="banner">连接断开，正在重连…</div>
       ) : null}

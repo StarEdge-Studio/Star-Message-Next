@@ -16,6 +16,8 @@
  */
 import type { Roster, ServerMessage } from '@smn/protocol';
 
+import { relayChoice } from './relay.js';
+
 export type ConnState = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'expired';
 
 export interface TransportCallbacks {
@@ -43,6 +45,7 @@ export class RelayTransport {
 
   constructor(cb: TransportCallbacks, url?: string) {
     this.cb = cb;
+    // Resolved once in `relay.ts`: a built-in address, overridable by `?relay=`.
     this.url = url ?? defaultSocketUrl();
   }
 
@@ -230,6 +233,5 @@ export class RelayTransport {
 }
 
 function defaultSocketUrl(): string {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws`;
+  return relayChoice.url;
 }

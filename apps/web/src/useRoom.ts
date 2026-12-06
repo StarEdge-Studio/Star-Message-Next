@@ -20,6 +20,7 @@ import {
 import { generateIdentity, type IdentitySecrets } from '@smn/protocol';
 
 import { RelayTransport, type ConnState } from './transport.js';
+import { RELAY_VIEW, type RelayView } from './relay.js';
 
 export type Screen = 'landing' | 'joining' | 'room' | 'ended';
 
@@ -40,6 +41,8 @@ export interface RoomView {
   safetyConfirmed: boolean;
   typingPeers: string[];
   error: string | null;
+  /** Which relay this page is talking to, and whether that was overridden. */
+  relay: RelayView;
   create(name: string): void;
   join(roomId: string, name: string): void;
   send(text: string): void;
@@ -303,6 +306,7 @@ export function useRoom(): RoomView {
     safetyConfirmed,
     typingPeers,
     error,
+    relay: RELAY_VIEW,
     create,
     join,
     send,

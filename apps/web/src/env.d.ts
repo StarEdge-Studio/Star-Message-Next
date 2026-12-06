@@ -6,3 +6,9 @@
  */
 declare const __BUILD_COMMIT__: string;
 declare const __BUILD_TIME__: string;
+
+/**
+ * Relay address baked in at build time; `''` means "same origin as the page".
+ * See `relay.ts` for how `?relay=` overrides it.
+ */
+declare const __RELAY_URL__: string;

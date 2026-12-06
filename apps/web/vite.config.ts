@@ -42,6 +42,19 @@ function sourceStamp(): string {
 const COMMIT = sourceStamp();
 const BUILT_AT = new Date().toISOString();
 
+/**
+ * The relay this bundle talks to, baked in at build time.
+ *
+ * Empty (the default) means "same origin", which is the single-server case: the
+ * relay also serves these files. Setting it is what lets the page live on a
+ * static host that knows nothing about the relay — the whole point being that
+ * the machine serving the code is then a different party from the one relaying
+ * the ciphertext.
+ *
+ * `?relay=` overrides it at runtime; see `apps/web/src/relay.ts`.
+ */
+const RELAY_URL = (process.env.RELAY_URL ?? process.env.VITE_RELAY_URL ?? '').trim();
+
 function buildStamp(): Plugin {
   let outDir = '';
   let root = '';
@@ -77,6 +90,7 @@ export default defineConfig({
   define: {
     __BUILD_COMMIT__: JSON.stringify(COMMIT),
     __BUILD_TIME__: JSON.stringify(BUILT_AT),
+    __RELAY_URL__: JSON.stringify(RELAY_URL),
   },
   server: {
     port: 5173,

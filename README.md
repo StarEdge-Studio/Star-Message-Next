@@ -14,9 +14,11 @@ pnpm dev            # 服务端 8787 + Vite 5173（代理 /ws）
 或另开一个浏览器配置文件，就能用同一台机器验证两个人的对话。
 
 ```
-pnpm test           # 55 个测试，含真 WebSocket 端到端
+pnpm test           # 73 个测试，含真 WebSocket 端到端
 pnpm typecheck
 ```
+
+页面默认连自己所在的这台服务器（同源 `/ws`）。要连别处的中继，见[中继地址](#中继地址)。
 
 ## 它保证什么
 
@@ -32,7 +34,7 @@ pnpm typecheck
 - **前端 JavaScript 来自服务器。** 服务器（或攻破它的人、或能改 CDN 的人）可以对某个用户返回一份"加密前先抄一份明文"的版本，上面所有密码学保证瞬间归零。这是所有 Web 端端到端加密的结构性弱点，不是本项目独有的。真要闭环需要可复现构建 + 签名发布的桌面客户端。页面底部展示构建时的 git 提交号（工作区不干净时带 `+dirty`），构建日志里另打印产物哈希——这只能把"我跑的到底是哪份代码"变成一个可核对的事实，挡不住恶意服务器。
 - **元数据是公开的。** 服务器知道谁在什么时候和谁说话、发了多大的包、谁发得多。它不知道内容。
 - **群组前向保密有上限，和 Signal 一样。** 群发用的是对称发送棘轮，没有 DH 棘轮。发送链每 100 条或 10 分钟主动轮换，把风险压到最多 10 分钟的窗口。
-- **这不是经过审计的实现。** 有 55 个测试覆盖协议性质，但没有形式化验证、没有第三方审计。密码学代码自己写自己用可以，别拿它保护会要命的东西。
+- **这不是经过审计的实现。** 有 73 个测试覆盖协议性质，但没有形式化验证、没有第三方审计。密码学代码自己写自己用可以，别拿它保护会要命的东西。
 
 ## 协议
 
@@ -66,6 +68,33 @@ label 固定 8 字节 ASCII `SMNUG768`，信封里带 `kemId`，所以将来换 
 - **XSS 是头号敌人。** 注入的脚本可以在 `seal()` 之前读明文。所以没有第三方脚本、没有 `eval`、CSP 是 `script-src 'self'`。
 - **需要安全上下文。** `crypto.getRandomValues` 在非 HTTPS 的非 localhost 页面上不可用。
 
+## 中继地址
+
+页面连哪台中继，按这个顺序决定：
+
+1. **URL 参数 `?relay=`** —— 例如 `https://example.github.io/?relay=wss://relay.example`。`wss://` 可以省略主机前的前缀（裸主机名自动补 `wss://`，`localhost`/`127.0.0.1` 走 `ws://`），路径缺省补 `/ws`。只接受 `ws:`/`wss:`，带账号密码的地址会被拒绝；HTTPS 页面拒绝 `ws://`（浏览器本来也会拦，这里只是给出原因而不是留一个连不上的房间）。
+2. **构建期 `RELAY_URL`** —— `RELAY_URL=wss://relay.example pnpm build`。地址被烘进产物，页脚的提交号同时描述页面和中继。
+3. 以上都没有 —— 连自己所在的这台服务器（同源 `/ws`）。
+
+`?relay=` 生效时页面顶部会出现一条橙色提示。这是故意的：链接自带中继而地址栏看不出差别，不提示就等于允许别人悄悄换掉你的中继。
+
+### 为什么要把两件事拆开
+
+Web 端端到端加密的结构性弱点是**发代码的人**可以投毒——它在 `index.html` 里改一行 `<script src>` 就够了，而服务器返回的 JS 由它决定。把文件放到 CDN 上并不解决这个问题：CDN 上的文件一个字节没改，指向它的那一行仍然可以改。实测 jsDelivr 也确实不托管入口 HTML（返回 `text/plain` + `nosniff`，浏览器拒绝当 HTML 解析），它能托管的只有 JS。
+
+真正有意义的做法是把两个角色分给**两个不同的主体**：
+
+```
+GitHub Pages（只发静态文件，永远看不到任何消息）
+        │  页面里烘死 RELAY_URL=wss://relay.example
+        ▼
+中继 VPS（只转发密文，永远没有投递 JS 的能力）
+```
+
+这样攻击者要同时拿下两方才能既投毒又读到内容，安全码才成为一条独立的防线而不是装饰。它挡不住 GitHub Pages 自己被攻破、作者输错域名、或用户设备上的恶意扩展——只是把"攻破一个"变成"攻破两个"。
+
+部署时 `apps/web/dist` 默认被 `.gitignore` 忽略，要发到 Pages 得单独处理（白名单，或用 release 产物）。
+
 ## 房间生命周期
 
 默认 TTL 一小时，**滑动**：有活动就续期。
@@ -83,7 +112,7 @@ label 固定 8 字节 ASCII `SMNUG768`，信封里带 `kemId`，所以将来换 
 packages/crypto     ML-KEM+X25519 混合 KEM、X25519、HKDF、XChaCha20-Poly1305
 packages/protocol   PQXDH、双棘轮、Sender Key、名单哈希、安全码、RoomSession
 apps/server         Fastify + @fastify/websocket，房间注册表、限流、静态托管
-apps/web            React 19 + Vite，transport / useRoom / App
+apps/web            React 19 + Vite，relay（中继解析）/ transport / useRoom / App
 ```
 
 `apps/server/test/manual/carol.ts` 是一个从 Node 模拟第三人的脚本，用来验证"迟到者看不到旧消息"：
