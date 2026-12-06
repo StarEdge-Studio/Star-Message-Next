@@ -24,6 +24,13 @@ import { RELAY_VIEW, type RelayView } from './relay.js';
 
 export type Screen = 'landing' | 'joining' | 'room' | 'ended';
 
+/**
+ * How long "create" or "join" may sit on "connecting…" before we admit the
+ * relay is not answering. The transport retries forever by design, so this is
+ * the only thing that turns a dead relay into a message instead of a hang.
+ */
+const CONNECT_TIMEOUT_MS = 10_000;
+
 export interface RoomView {
   screen: Screen;
   conn: ConnState;
@@ -69,6 +76,7 @@ export function useRoom(): RoomView {
   const [error, setError] = useState<string | null>(null);
 
   const transportRef = useRef<RelayTransport | null>(null);
+  const connectDeadlineRef = useRef<number | null>(null);
   const sessionRef = useRef<RoomSession | null>(null);
   const identityRef = useRef<IdentitySecrets | null>(null);
   const confirmedRef = useRef<string | null>(null);
@@ -76,18 +84,53 @@ export function useRoom(): RoomView {
   const typingTimers = useRef(new Map<string, number>());
   const unsubscribers = useRef<Array<() => void>>([]);
 
+  const clearConnectDeadline = useCallback((): void => {
+    if (connectDeadlineRef.current !== null) {
+      window.clearTimeout(connectDeadlineRef.current);
+      connectDeadlineRef.current = null;
+    }
+  }, []);
+
+  /**
+   * The transport retries with backoff and never gives up, which is right for a
+   * blip and wrong for a relay that simply is not there. Without this, pressing
+   * "create" against an unreachable relay leaves the button on "connecting…"
+   * forever — no error, no way back. The screenshot that caught this was a
+   * GitHub Pages deploy with no `RELAY_URL` configured, which is exactly the
+   * case the README promises will "fail loudly".
+   */
+  const armConnectDeadline = useCallback(
+    (relayHost: string): void => {
+      clearConnectDeadline();
+      connectDeadlineRef.current = window.setTimeout(() => {
+        connectDeadlineRef.current = null;
+        // Stop the transport too: it would otherwise keep retrying in the
+        // background while the user is back on the landing screen.
+        transportRef.current?.destroy();
+        transportRef.current = null;
+        identityRef.current = null;
+        setError(
+          `连不上中继 ${relayHost}（${CONNECT_TIMEOUT_MS / 1000} 秒内没有回应）。它可能没在运行，或者这个地址不对。`,
+        );
+        setScreen('landing');
+      }, CONNECT_TIMEOUT_MS);
+    },
+    [clearConnectDeadline],
+  );
+
   const cleanup = useCallback((): void => {
     for (const off of unsubscribers.current) off();
     unsubscribers.current = [];
     for (const t of typingTimers.current.values()) window.clearTimeout(t);
     typingTimers.current.clear();
+    clearConnectDeadline();
     sessionRef.current?.close('empty');
     sessionRef.current = null;
     transportRef.current?.destroy();
     transportRef.current = null;
     identityRef.current = null;
     previousEpochRef.current = null;
-  }, []);
+  }, [clearConnectDeadline]);
 
   useEffect(() => cleanup, [cleanup]);
 
@@ -160,6 +203,7 @@ export function useRoom(): RoomView {
     (identity: IdentitySecrets, name: string): RelayTransport => {
       const transport = new RelayTransport({
         onWelcome: (rid, id, r, exp) => {
+          clearConnectDeadline();
           setRoomId(rid);
           setSelfId(id);
           setRoster(r);
@@ -176,6 +220,8 @@ export function useRoom(): RoomView {
           sessionRef.current?.receive(from, body);
         },
         onError: (code, message) => {
+          // The relay answered, so it is reachable — the deadline has done its job.
+          clearConnectDeadline();
           setError(`${code}: ${message}`);
           if (code === 'room_not_found' || code === 'room_full') {
             setScreen('landing');
@@ -189,7 +235,7 @@ export function useRoom(): RoomView {
       transportRef.current = transport;
       return transport;
     },
-    [attachSession],
+    [attachSession, clearConnectDeadline],
   );
 
   /* ------------------------------------------------------------ actions */
@@ -207,9 +253,10 @@ export function useRoom(): RoomView {
       const identity = generateIdentity();
       identityRef.current = identity;
       const transport = makeTransport(identity, name);
+      armConnectDeadline(RELAY_VIEW.host);
       transport.create(name, b64uEncode(identity.kemPublicKey), b64uEncode(identity.dhPublicKey));
     },
-    [cleanup, makeTransport],
+    [armConnectDeadline, cleanup, makeTransport],
   );
 
   const join = useCallback(
@@ -225,6 +272,7 @@ export function useRoom(): RoomView {
       const identity = generateIdentity();
       identityRef.current = identity;
       const transport = makeTransport(identity, name);
+      armConnectDeadline(RELAY_VIEW.host);
       transport.join(
         room.trim().toUpperCase(),
         name,
@@ -232,7 +280,7 @@ export function useRoom(): RoomView {
         b64uEncode(identity.dhPublicKey),
       );
     },
-    [cleanup, makeTransport],
+    [armConnectDeadline, cleanup, makeTransport],
   );
 
   const send = useCallback((text: string): void => {
