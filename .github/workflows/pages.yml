@@ -1,0 +1,72 @@
+name: Deploy page to GitHub Pages
+
+# The point of this workflow is not convenience, it is the split described in
+# the README: GitHub Pages serves the code, a separate relay moves the
+# ciphertext. Nothing here ever touches a message — there are no messages to
+# touch, the relay never stores any.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Never run two deploys at once, and do not cancel one that is mid-flight.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        # Version comes from the `packageManager` field in package.json, so CI
+        # and local installs cannot drift apart.
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A page that ships broken crypto is worse than no page at all, so the
+      # tests gate the deploy. They need no network: the end-to-end test binds
+      # an ephemeral local port.
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      - name: Build
+        env:
+          # Baked into the bundle at build time. Set this as a repository
+          # variable (Settings → Secrets and variables → Actions → Variables):
+          #   RELAY_URL = wss://relay.example
+          # Without it the page falls back to its own origin, which on Pages is
+          # a host that has no relay — the deploy still succeeds, but the page
+          # will not be able to open a room. That is a loud, honest failure
+          # rather than a silent one.
+          RELAY_URL: ${{ vars.RELAY_URL }}
+        run: pnpm build
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

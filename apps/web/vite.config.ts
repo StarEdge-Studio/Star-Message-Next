@@ -87,6 +87,11 @@ function buildStamp(): Plugin {
 
 export default defineConfig({
   plugins: [react(), buildStamp()],
+  // Relative asset URLs. The page has no client-side routing, so this works
+  // both at a domain root and under a project path like
+  // `https://<user>.github.io/Star-Message-Next/`, which is what free static
+  // hosts hand out. With the default absolute base, those URLs 404.
+  base: './',
   define: {
     __BUILD_COMMIT__: JSON.stringify(COMMIT),
     __BUILD_TIME__: JSON.stringify(BUILT_AT),

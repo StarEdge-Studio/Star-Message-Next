@@ -93,7 +93,20 @@ GitHub Pages（只发静态文件，永远看不到任何消息）
 
 这样攻击者要同时拿下两方才能既投毒又读到内容，安全码才成为一条独立的防线而不是装饰。它挡不住 GitHub Pages 自己被攻破、作者输错域名、或用户设备上的恶意扩展——只是把"攻破一个"变成"攻破两个"。
 
-部署时 `apps/web/dist` 默认被 `.gitignore` 忽略，要发到 Pages 得单独处理（白名单，或用 release 产物）。
+也不能把 CDN 当成"可验证"：页脚的提交号是页面自己报的，能改 HTML 的人就能让它报别的号。要闭环得有可复现构建 + 通过带外渠道公布产物哈希。
+
+### 部署到 GitHub Pages
+
+`.github/workflows/pages.yml` 已经接好了：推到 `main` 就跑 typecheck 和测试，全绿才构建、才发布。
+
+两个前置动作：
+
+1. 仓库 Settings → Pages → Source 选 **GitHub Actions**。
+2. Settings → Secrets and variables → Actions → **Variables** 加一条 `RELAY_URL = wss://你的中继地址`。
+
+`RELAY_URL` 没有时页面会回退到自己所在的源（Pages 那边没有中继），建房会失败——这是故意让它失败得明显，而不是假装能用。
+
+资源路径用相对地址（`base: './'`），所以 `https://<user>.github.io/Star-Message-Next/` 这种项目页子路径能直接跑，不需要额外配置。产物由 CI 生成，`dist` 仍然留在 `.gitignore` 里，不进仓库。
 
 ## 房间生命周期
 
